@@ -91,8 +91,8 @@ export default function Navbar({ onOpenBanner }) {
               className="brand-logo-img"
             />
             <div className="brand-title-wrap">
-              <span className="brand-main-title">THE RABINDRA BHARATI</span>
-              <span className="brand-sub-title">HERITAGE DAY SCHOOL</span>
+              <span className="brand-main-title">HERITAGE DAY SCHOOL</span>
+              <span className="brand-sub-title">RUN BY NEW RABINDRA BHARATI SCHOOL</span>
             </div>
           </a>
 
@@ -274,8 +274,8 @@ export default function Navbar({ onOpenBanner }) {
               className="brand-logo-img mobile"
             />
             <div className="brand-title-wrap">
-              <span className="brand-main-title" style={{ fontSize: '0.95rem' }}>THE RABINDRA BHARATI</span>
-              <span className="brand-sub-title" style={{ fontSize: '0.62rem' }}>HERITAGE DAY SCHOOL</span>
+              <span className="brand-main-title" style={{ fontSize: '0.95rem' }}>HERITAGE DAY SCHOOL</span>
+              <span className="brand-sub-title" style={{ fontSize: '0.58rem' }}>RUN BY NEW RABINDRA BHARATI SCHOOL</span>
             </div>
           </a>
           <button

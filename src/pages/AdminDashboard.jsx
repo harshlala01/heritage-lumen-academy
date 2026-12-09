@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import CustomSelect, { getStatusDotColor } from '../components/CustomSelect';
+import ConfirmModal from '../components/ConfirmModal';
 
 const API_BASE = 'http://localhost:5000';
 
@@ -109,6 +111,21 @@ export default function AdminDashboard() {
   const [importantNoticeText, setImportantNoticeText] = useState('');
   const [importantNoticeSaving, setImportantNoticeSaving] = useState(false);
 
+  // Extra Curricular Activities (Album-based, mirroring Gallery)
+  const [activityAlbums, setActivityAlbums] = useState([]);
+  const [selectedActivityAlbum, setSelectedActivityAlbum] = useState('');
+  const [activityItems, setActivityItems] = useState([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [uploadActivitySlug, setUploadActivitySlug] = useState('');
+  const [activityFormData, setActivityFormData] = useState({ title: '', media_url: '' });
+  const [activityUploadLoading, setActivityUploadLoading] = useState(false);
+  const [activityAlbumManageModalOpen, setActivityAlbumManageModalOpen] = useState(false);
+  const [editingActivityAlbum, setEditingActivityAlbum] = useState(null);
+  const [newActivityAlbumTitle, setNewActivityAlbumTitle] = useState('');
+  const [newActivityAlbumDesc, setNewActivityAlbumDesc] = useState('');
+  const [activityAlbumSaving, setActivityAlbumSaving] = useState(false);
+
   // Enquiries state
   const [enquiries, setEnquiries] = useState([]);
   const [enquiriesLoading, setEnquiriesLoading] = useState(false);
@@ -118,32 +135,96 @@ export default function AdminDashboard() {
   // Toast
   const [toast, setToast] = useState(null);
 
+  // Modern Confirmation Modal State
+  const [confirmState, setConfirmState] = useState({
+    isOpen: false,
+    title: '',
+    message: '',
+    confirmText: 'Delete',
+    onConfirm: null
+  });
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  const openConfirm = ({ title, message, confirmText = 'Delete', onConfirm }) => {
+    setConfirmState({ isOpen: true, title, message, confirmText, onConfirm });
+  };
+
+  const closeConfirm = () => {
+    if (confirmLoading) return;
+    setConfirmState((prev) => ({ ...prev, isOpen: false, onConfirm: null }));
+  };
+
+  const executeConfirm = async () => {
+    if (!confirmState.onConfirm) return;
+    setConfirmLoading(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmLoading(false);
+      setConfirmState((prev) => ({ ...prev, isOpen: false, onConfirm: null }));
+    }
+  };
+
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4000);
   };
 
-  // Auth Guard
+  // Auth Guard: require sessionStorage token (from current login session) & verify with backend
   useEffect(() => {
-    const savedToken = localStorage.getItem('token');
-    const savedUser = localStorage.getItem('user');
+    // Clear any stale persistent localStorage credentials so login is strictly required
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+
+    const savedToken = sessionStorage.getItem('token');
+    const savedUser = sessionStorage.getItem('user');
+
+    const kickToLogin = () => {
+      sessionStorage.removeItem('token');
+      sessionStorage.removeItem('user');
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      navigate('/admin', { replace: true });
+    };
 
     if (!savedToken || !savedUser) {
-      navigate('/login');
+      kickToLogin();
       return;
     }
 
+    let parsed;
     try {
-      const parsed = JSON.parse(savedUser);
-      if (parsed.role !== 'admin') {
-        navigate('/login');
+      parsed = JSON.parse(savedUser);
+      if (!parsed || parsed.role !== 'admin') {
+        kickToLogin();
         return;
       }
-      setUser(parsed);
-      setToken(savedToken);
     } catch {
-      navigate('/login');
+      kickToLogin();
+      return;
     }
+
+    let active = true;
+    fetch(`${API_BASE}/api/admin/stats`, {
+      headers: { Authorization: `Bearer ${savedToken}` }
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Unauthorized');
+        return res.json();
+      })
+      .then((statsData) => {
+        if (!active) return;
+        setStats(statsData);
+        setUser(parsed);
+        setToken(savedToken);
+      })
+      .catch(() => {
+        if (active) kickToLogin();
+      });
+
+    return () => {
+      active = false;
+    };
   }, [navigate]);
 
   // Initial Load once authenticated
@@ -156,6 +237,7 @@ export default function AdminDashboard() {
     loadEvents();
     loadEventOptions();
     loadGalleryAlbums();
+    loadActivityAlbums();
     loadEnquiries();
   }, [token]);
 
@@ -165,6 +247,13 @@ export default function AdminDashboard() {
       loadGalleryItems(selectedAlbum);
     }
   }, [selectedAlbum]);
+
+  // Load Activity Album items when selectedActivityAlbum changes
+  useEffect(() => {
+    if (selectedActivityAlbum) {
+      loadActivityItems(selectedActivityAlbum);
+    }
+  }, [selectedActivityAlbum]);
 
   // ---------- FETCHERS ----------
   const loadStats = async () => {
@@ -384,21 +473,28 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleDeleteNotice = async (id) => {
-    if (!window.confirm('Are you sure you want to permanently delete this notice?')) return;
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/notices/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        showToast('Notice deleted.');
-        setNotices(notices.filter((n) => n.id !== id));
-        loadStats();
+  const handleDeleteNotice = (id) => {
+    const notice = notices.find((n) => n.id === id);
+    openConfirm({
+      title: 'Delete this notice?',
+      message: `You are about to permanently remove "${notice?.title || 'this notice'}" from the noticeboard. This action cannot be undone.`,
+      confirmText: 'Delete Notice',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/notices/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            showToast('Notice deleted.');
+            setNotices((prev) => prev.filter((n) => n.id !== id));
+            loadStats();
+          }
+        } catch (err) {
+          showToast('Failed to delete notice', 'error');
+        }
       }
-    } catch (err) {
-      showToast('Failed to delete notice', 'error');
-    }
+    });
   };
 
   // ---------- NOTICE CATEGORIES ACTIONS ----------
@@ -498,18 +594,24 @@ export default function AdminDashboard() {
     setNewCatLabel('');
   };
 
-  const handleDeleteCategory = async (catId) => {
+  const handleDeleteCategory = (catId) => {
     if (noticeCategories.length <= 1) {
       showToast('At least one category is required', 'error');
       return;
     }
     const cat = noticeCategories.find((c) => c.id === catId);
-    if (!window.confirm(`Are you sure you want to remove category "${cat ? cat.label : catId}"?`)) return;
-    const updated = noticeCategories.filter((c) => c.id !== catId);
-    await saveNoticeCategories(updated);
-    if (noticeCategoryFilter === catId) {
-      setNoticeCategoryFilter('all');
-    }
+    openConfirm({
+      title: 'Remove this category?',
+      message: `You are about to remove category "${cat ? cat.label : catId}". This action cannot be undone.`,
+      confirmText: 'Remove Category',
+      onConfirm: async () => {
+        const updated = noticeCategories.filter((c) => c.id !== catId);
+        await saveNoticeCategories(updated);
+        if (noticeCategoryFilter === catId) {
+          setNoticeCategoryFilter('all');
+        }
+      }
+    });
   };
 
   // ---------- EVENTS ACTIONS ----------
@@ -686,21 +788,28 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleDeleteEvent = async (id) => {
-    if (!window.confirm('Delete this event?')) return;
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/events/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        showToast('Event removed.');
-        setEvents(events.filter((ev) => ev.id !== id));
-        loadStats();
+  const handleDeleteEvent = (id) => {
+    const ev = events.find((item) => item.id === id);
+    openConfirm({
+      title: 'Delete this event?',
+      message: `You are about to remove "${ev?.title || 'this event'}" from the school calendar. This action cannot be undone.`,
+      confirmText: 'Delete Event',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/events/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            showToast('Event removed.');
+            setEvents((prev) => prev.filter((item) => item.id !== id));
+            loadStats();
+          }
+        } catch (err) {
+          showToast('Failed to delete event', 'error');
+        }
       }
-    } catch (err) {
-      showToast('Failed to delete event', 'error');
-    }
+    });
   };
 
   // ---------- GALLERY ACTIONS ----------
@@ -798,22 +907,28 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleDeleteGalleryItem = async (id) => {
-    if (!window.confirm('Remove this photo/video from album?')) return;
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/gallery/items/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        showToast('Item removed.');
-        setGalleryItems(galleryItems.filter((it) => it.id !== id));
-        loadGalleryAlbums();
-        loadStats();
+  const handleDeleteGalleryItem = (id) => {
+    openConfirm({
+      title: 'Remove this photo/video?',
+      message: 'You are about to remove this media item from the gallery album. This action cannot be undone.',
+      confirmText: 'Delete Media',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/gallery/items/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            showToast('Item removed.');
+            setGalleryItems((prev) => prev.filter((it) => it.id !== id));
+            loadGalleryAlbums();
+            loadStats();
+          }
+        } catch (err) {
+          showToast('Failed to delete item', 'error');
+        }
       }
-    } catch (err) {
-      showToast('Failed to delete item', 'error');
-    }
+    });
   };
 
   // ---------- GALLERY CATEGORY (ALBUM) ACTIONS ----------
@@ -884,60 +999,309 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleDeleteAlbum = async (albumId, albumTitle) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to delete category "${albumTitle}"? All photos inside this category will also be deleted.`
-      )
-    ) {
+  const handleDeleteAlbum = (albumId, albumTitle) => {
+    openConfirm({
+      title: 'Delete this gallery category?',
+      message: `You are about to delete "${albumTitle}" and all photos inside this category. This action cannot be undone.`,
+      confirmText: 'Delete Category',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/gallery/albums/${albumId}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.message || 'Failed to delete category');
+          showToast('Category deleted successfully!');
+          const updatedAlbums = galleryAlbums.filter((a) => a.id !== albumId);
+          setGalleryAlbums(updatedAlbums);
+          if (updatedAlbums.length > 0) {
+            setSelectedAlbum(updatedAlbums[0].slug);
+          } else {
+            setSelectedAlbum('');
+            setGalleryItems([]);
+          }
+          loadStats();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+    });
+  };
+
+
+
+  // ---------- EXTRA CURRICULAR ACTIVITIES (ALBUM-BASED) ACTIONS ----------
+  const loadActivityAlbums = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/activities/albums`);
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : [];
+        setActivityAlbums(list);
+        if (list.length > 0 && (!selectedActivityAlbum || !list.some((a) => a.slug === selectedActivityAlbum))) {
+          setSelectedActivityAlbum(list[0].slug);
+        } else if (list.length === 0) {
+          setSelectedActivityAlbum('');
+          setActivityItems([]);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load activity albums', err);
+    }
+  };
+
+  const loadActivityItems = async (slug) => {
+    if (!slug) {
+      setActivityItems([]);
+      return;
+    }
+    setActivityLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/activities/items/${slug}`);
+      if (res.ok) {
+        const data = await res.json();
+        setActivityItems(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Failed to load activity items', err);
+    } finally {
+      setActivityLoading(false);
+    }
+  };
+
+  const handleActivityImageUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setActivityUploadLoading(true);
+    try {
+      const res = await handleGenericFileUpload(file, 'activities');
+      setActivityFormData((prev) => ({
+        ...prev,
+        media_url: res.path
+      }));
+      showToast('Activity photo uploaded.');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setActivityUploadLoading(false);
+    }
+  };
+
+  const handleOpenActivityModal = () => {
+    setUploadActivitySlug(selectedActivityAlbum || (activityAlbums[0]?.slug || ''));
+    setActivityFormData({ title: '', media_url: '' });
+    setActivityModalOpen(true);
+  };
+
+  const handleSaveActivity = async (e) => {
+    e.preventDefault();
+    const targetSlug = uploadActivitySlug || selectedActivityAlbum;
+    if (!targetSlug) {
+      showToast('Please select or create an activity category first.', 'error');
+      return;
+    }
+    if (!activityFormData.media_url) {
+      showToast('Please upload an image first.', 'error');
       return;
     }
     try {
-      const res = await fetch(`${API_BASE}/api/admin/gallery/albums/${albumId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+      const res = await fetch(`${API_BASE}/api/admin/activities/items`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          album_slug: targetSlug,
+          item_type: 'image',
+          media_url: activityFormData.media_url,
+          title: activityFormData.title.trim() || 'Extra Curricular Activity'
+        })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Failed to delete category');
-      showToast('Category deleted successfully!');
-      const updatedAlbums = galleryAlbums.filter((a) => a.id !== albumId);
-      setGalleryAlbums(updatedAlbums);
-      if (updatedAlbums.length > 0) {
-        setSelectedAlbum(updatedAlbums[0].slug);
-      } else {
-        setSelectedAlbum('');
-        setGalleryItems([]);
-      }
+      if (!res.ok) throw new Error(data.message || 'Failed to add activity photo');
+      showToast('Photo added to activity album!');
+      setActivityModalOpen(false);
+      setActivityFormData({ title: '', media_url: '' });
+      setSelectedActivityAlbum(targetSlug);
+      loadActivityItems(targetSlug);
+      loadActivityAlbums();
       loadStats();
     } catch (err) {
       showToast(err.message, 'error');
     }
   };
 
-
-
-  // ---------- ENQUIRY ACTIONS ----------
-  const handleDeleteEnquiry = async (id) => {
-    if (!window.confirm('Delete this parent enquiry?')) return;
+  const handleReorderActivityItem = async (id, direction) => {
     try {
-      const res = await fetch(`${API_BASE}/api/admin/enquiries/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+      const res = await fetch(`${API_BASE}/api/admin/activities/items/${id}/reorder`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ direction })
       });
       if (res.ok) {
-        showToast('Enquiry deleted.');
-        setEnquiries(enquiries.filter((enq) => enq.id !== id));
-        loadStats();
+        loadActivityItems(selectedActivityAlbum);
       }
     } catch (err) {
-      showToast('Failed to delete enquiry', 'error');
+      showToast('Reorder failed', 'error');
     }
   };
 
+  const handleDeleteActivity = (id) => {
+    openConfirm({
+      title: 'Remove this activity photo?',
+      message: 'You are about to remove this photo from the Extra Curricular Activity album. This action cannot be undone.',
+      confirmText: 'Delete Photo',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/activities/items/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            showToast('Activity photo removed.');
+            setActivityItems((prev) => prev.filter((item) => item.id !== id));
+            loadActivityAlbums();
+            loadStats();
+          }
+        } catch (err) {
+          showToast('Failed to remove activity photo', 'error');
+        }
+      }
+    });
+  };
+
+  const handleCreateActivityAlbum = async (e) => {
+    e.preventDefault();
+    const trimmed = newActivityAlbumTitle.trim();
+    if (!trimmed) {
+      showToast('Please enter an activity category title', 'error');
+      return;
+    }
+    setActivityAlbumSaving(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/activities/albums`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          title: trimmed,
+          description: newActivityAlbumDesc.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to create activity category');
+      showToast('Activity category created!');
+      setNewActivityAlbumTitle('');
+      setNewActivityAlbumDesc('');
+      await loadActivityAlbums();
+      if (data.slug) setSelectedActivityAlbum(data.slug);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setActivityAlbumSaving(false);
+    }
+  };
+
+  const handleUpdateActivityAlbum = async (e) => {
+    e.preventDefault();
+    if (!editingActivityAlbum || !editingActivityAlbum.title?.trim()) {
+      showToast('Category title cannot be empty', 'error');
+      return;
+    }
+    setActivityAlbumSaving(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/activities/albums/${editingActivityAlbum.id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          title: editingActivityAlbum.title.trim(),
+          description: (editingActivityAlbum.description || '').trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to update activity category');
+      showToast('Activity category updated!');
+      setEditingActivityAlbum(null);
+      await loadActivityAlbums();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setActivityAlbumSaving(false);
+    }
+  };
+
+  const handleDeleteActivityAlbum = (albumId, albumTitle) => {
+    openConfirm({
+      title: 'Delete this activity category?',
+      message: `You are about to delete "${albumTitle}" and all its photos. This action cannot be undone.`,
+      confirmText: 'Delete Category',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/activities/albums/${albumId}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.message || 'Failed to delete category');
+          showToast('Activity category deleted!');
+          const updated = activityAlbums.filter((a) => a.id !== albumId);
+          setActivityAlbums(updated);
+          if (updated.length > 0) {
+            setSelectedActivityAlbum(updated[0].slug);
+          } else {
+            setSelectedActivityAlbum('');
+            setActivityItems([]);
+          }
+          loadStats();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      }
+    });
+  };
+
+  // ---------- ENQUIRY ACTIONS ----------
+  const handleDeleteEnquiry = (id) => {
+    const enq = enquiries.find((item) => item.id === id);
+    openConfirm({
+      title: 'Delete this enquiry?',
+      message: `You are about to permanently remove the enquiry from "${enq?.parent_name || 'this parent'}". This action cannot be undone.`,
+      confirmText: 'Delete Enquiry',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/admin/enquiries/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (res.ok) {
+            showToast('Enquiry deleted.');
+            setEnquiries((prev) => prev.filter((item) => item.id !== id));
+            setSelectedEnquiry((prev) => (prev?.id === id ? null : prev));
+            loadStats();
+          }
+        } catch (err) {
+          showToast('Failed to delete enquiry', 'error');
+        }
+      }
+    });
+  };
+
   const handleLogout = () => {
+    sessionStorage.removeItem('token');
+    sessionStorage.removeItem('user');
     localStorage.removeItem('token');
     localStorage.removeItem('user');
-    navigate('/login');
+    navigate('/admin', { replace: true });
   };
 
   if (!user) {
@@ -999,8 +1363,8 @@ export default function AdminDashboard() {
             className="admin-brand-logo-img"
           />
           <div>
-            <h1 className="admin-portal-title">THE RABINDRA BHARATI HERITAGE DAY SCHOOL</h1>
-            <p className="admin-portal-subtitle">Institutional CMS & Executive Administration Console</p>
+            <h1 className="admin-portal-title">HERITAGE DAY SCHOOL</h1>
+            <p className="admin-portal-subtitle">Run by New Rabindra Bharati School • CMS &amp; Admin Console</p>
           </div>
         </div>
 
@@ -1061,6 +1425,14 @@ export default function AdminDashboard() {
         </button>
 
         <button
+          className={`admin-tab-btn ${activeTab === 'activities' ? 'active' : ''}`}
+          onClick={() => setActiveTab('activities')}
+        >
+          <i className="fa-solid fa-trophy"></i>
+          Extra Curricular ({activityAlbums.length})
+        </button>
+
+        <button
           className={`admin-tab-btn ${activeTab === 'enquiries' ? 'active' : ''}`}
           onClick={() => setActiveTab('enquiries')}
         >
@@ -1115,6 +1487,16 @@ export default function AdminDashboard() {
                 <div>
                   <div className="kpi-value">{stats.gallery_items}</div>
                   <div className="kpi-label">Gallery Media Items</div>
+                </div>
+              </div>
+
+              <div className="admin-kpi-card" onClick={() => setActiveTab('activities')}>
+                <div className="kpi-icon-wrap rose">
+                  <i className="fa-solid fa-trophy"></i>
+                </div>
+                <div>
+                  <div className="kpi-value">{stats.activity_items ?? 0}</div>
+                  <div className="kpi-label">Extra Curricular Photos</div>
                 </div>
               </div>
             </div>
@@ -1721,6 +2103,148 @@ export default function AdminDashboard() {
 
 
         {/* ============================================================== */}
+        {/* 5.5 EXTRA CURRICULAR ACTIVITIES ALBUM & PHOTO CMS TAB */}
+        {/* ============================================================== */}
+        {activeTab === 'activities' && (
+          <div className="admin-tab-content">
+            <div className="section-header-flex">
+              <div>
+                <h2 className="tab-main-heading">Extra Curricular Activities CMS</h2>
+                <p className="tab-sub-heading">
+                  Manage activity albums (Dance, Drawing, Sports, etc.), upload photos, and arrange display order.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="admin-action-btn secondary"
+                  onClick={() => setActivityAlbumManageModalOpen(true)}
+                >
+                  <i className="fa-solid fa-layer-group" style={{ marginRight: '6px', color: '#D4AF37' }}></i>
+                  Manage Categories
+                </button>
+                <button
+                  type="button"
+                  className="admin-action-btn primary"
+                  disabled={activityAlbums.length === 0}
+                  onClick={handleOpenActivityModal}
+                >
+                  <i className="fa-solid fa-plus" style={{ marginRight: '6px' }}></i>
+                  Add Photo to Activity
+                </button>
+              </div>
+            </div>
+
+            {/* ACTIVITY ALBUM SELECTOR TABS */}
+            <div className="admin-album-tabs-bar" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              {activityAlbums.map((alb) => (
+                <button
+                  key={alb.slug}
+                  type="button"
+                  className={`album-tab-chip ${selectedActivityAlbum === alb.slug ? 'active' : ''}`}
+                  onClick={() => setSelectedActivityAlbum(alb.slug)}
+                >
+                  <span className="album-title">{alb.title}</span>
+                  <span className="album-count">{alb.item_count || 0}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="album-tab-chip"
+                style={{
+                  background: '#F1F5F9',
+                  border: '1.5px dashed #94A3B8',
+                  color: '#0B1B3D',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+                onClick={() => setActivityAlbumManageModalOpen(true)}
+                title="Create or manage activity categories"
+              >
+                <i className="fa-solid fa-plus" style={{ marginRight: '5px', color: '#D4AF37' }}></i>
+                New Category
+              </button>
+            </div>
+
+            {/* ACTIVITY ITEMS GRID */}
+            {activityLoading ? (
+              <div className="loading-spinner">Loading activity photos...</div>
+            ) : activityAlbums.length === 0 ? (
+              <div className="admin-empty-box">
+                <i className="fa-solid fa-trophy"></i>
+                <p>No activity categories created yet. Click "New Category" to create one (e.g. Dance, Football).</p>
+              </div>
+            ) : activityItems.length === 0 ? (
+              <div className="admin-empty-box">
+                <i className="fa-solid fa-images"></i>
+                <p>No photos in this activity category yet.</p>
+                <button
+                  type="button"
+                  className="admin-action-btn primary"
+                  style={{ marginTop: '12px' }}
+                  onClick={handleOpenActivityModal}
+                >
+                  Upload First Photo
+                </button>
+              </div>
+            ) : (
+              <div className="gallery-admin-grid">
+                {activityItems.map((item, idx) => (
+                  <div key={item.id} className="gallery-admin-card">
+                    <div className="card-media-wrap">
+                      <img
+                        src={
+                          item.media_url?.startsWith('http')
+                            ? item.media_url
+                            : `${API_BASE}${item.media_url}`
+                        }
+                        alt={item.title || 'Activity Media'}
+                        className="gallery-admin-img"
+                      />
+                      <span className="order-badge">#{idx + 1}</span>
+                    </div>
+
+                    <div className="card-body">
+                      <div className="card-title truncate-text">{item.title || 'Untitled'}</div>
+                      <div className="card-actions-row">
+                        <div className="reorder-btns">
+                          <button
+                            type="button"
+                            className="reorder-btn"
+                            disabled={idx === 0}
+                            title="Move Left / Earlier"
+                            onClick={() => handleReorderActivityItem(item.id, 'up')}
+                          >
+                            <i className="fa-solid fa-arrow-left"></i>
+                          </button>
+                          <button
+                            type="button"
+                            className="reorder-btn"
+                            disabled={idx === activityItems.length - 1}
+                            title="Move Right / Later"
+                            onClick={() => handleReorderActivityItem(item.id, 'down')}
+                          >
+                            <i className="fa-solid fa-arrow-right"></i>
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-action-btn delete"
+                          title="Delete from activity"
+                          onClick={() => handleDeleteActivity(item.id)}
+                        >
+                          <i className="fa-solid fa-trash-can"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ============================================================== */}
         {/* 6. ENQUIRIES TAB */}
         {/* ============================================================== */}
         {activeTab === 'enquiries' && (
@@ -1907,25 +2431,22 @@ export default function AdminDashboard() {
                       </button>
                     </div>
                   ) : (
-                    <select
+                    <CustomSelect
                       value={noticeFormData.category}
-                      onChange={(e) => {
-                        if (e.target.value === '__add_new__') {
+                      placeholder="Select Category"
+                      required
+                      options={[
+                        ...noticeCategories.map((c) => ({ value: c.id, label: c.label })),
+                        { value: '__add_new__', label: '+ Create New Category...', isAction: true }
+                      ]}
+                      onChange={(val) => {
+                        if (val === '__add_new__') {
                           setInlineNewCatOpen(true);
                         } else {
-                          setNoticeFormData({ ...noticeFormData, category: e.target.value });
+                          setNoticeFormData({ ...noticeFormData, category: val });
                         }
                       }}
-                      required
-                    >
-                      <option value="" disabled>Select Category</option>
-                      {noticeCategories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                      <option value="__add_new__">+ Create New Category...</option>
-                    </select>
+                    />
                   )}
                 </div>
               </div>
@@ -1998,6 +2519,212 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: ADD EXTRA CURRICULAR ACTIVITY PHOTO */}
+      {/* ============================================================== */}
+      {activityModalOpen && (
+        <div className="admin-modal-overlay" onClick={() => setActivityModalOpen(false)}>
+          <div className="admin-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Add Photo to Activity Album</h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setActivityModalOpen(false)}
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveActivity} className="modal-form">
+              <div className="form-group">
+                <label>Activity Category *</label>
+                <CustomSelect
+                  value={uploadActivitySlug}
+                  placeholder="Select Activity Category"
+                  required
+                  options={activityAlbums.map((alb) => ({ value: alb.slug, label: alb.title }))}
+                  onChange={(val) => setUploadActivitySlug(val)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Photo Title / Caption</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Annual Dance Performance"
+                  value={activityFormData.title}
+                  onChange={(e) =>
+                    setActivityFormData({ ...activityFormData, title: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Upload Activity Image *</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleActivityImageUpload}
+                />
+                {activityUploadLoading && (
+                  <small style={{ color: '#B8860B', display: 'block', marginTop: '6px' }}>
+                    Uploading image...
+                  </small>
+                )}
+                {activityFormData.media_url && (
+                  <div style={{ marginTop: '12px', borderRadius: '10px', overflow: 'hidden', maxHeight: '200px' }}>
+                    <img
+                      src={
+                        activityFormData.media_url.startsWith('http')
+                          ? activityFormData.media_url
+                          : `${API_BASE}${activityFormData.media_url}`
+                      }
+                      alt="Preview"
+                      style={{ width: '100%', maxHeight: '200px', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer-btns">
+                <button
+                  type="button"
+                  className="admin-action-btn secondary"
+                  onClick={() => setActivityModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="admin-action-btn primary"
+                  disabled={activityUploadLoading || !activityFormData.media_url}
+                >
+                  Publish Photo
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: MANAGE EXTRA CURRICULAR ACTIVITY CATEGORIES */}
+      {/* ============================================================== */}
+      {activityAlbumManageModalOpen && (
+        <div className="admin-modal-overlay" onClick={() => setActivityAlbumManageModalOpen(false)}>
+          <div className="admin-modal-card" style={{ maxWidth: '620px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Manage Activity Categories</h3>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setActivityAlbumManageModalOpen(false)}
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="modal-form">
+              <form onSubmit={handleCreateActivityAlbum} style={{ marginBottom: '22px', paddingBottom: '18px', borderBottom: '1px solid #E2E8F0' }}>
+                <div className="form-group">
+                  <label>New Activity Category Title *</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Dance, Drawing, Football"
+                    value={newActivityAlbumTitle}
+                    onChange={(e) => setNewActivityAlbumTitle(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Description (optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Short description of this activity"
+                    value={newActivityAlbumDesc}
+                    onChange={(e) => setNewActivityAlbumDesc(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="admin-action-btn primary" disabled={activityAlbumSaving}>
+                  {activityAlbumSaving ? 'Creating...' : 'Create Category'}
+                </button>
+              </form>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '280px', overflowY: 'auto' }}>
+                {activityAlbums.length === 0 ? (
+                  <p style={{ color: '#64748B', fontSize: '0.9rem' }}>No activity categories created yet.</p>
+                ) : (
+                  activityAlbums.map((alb) => (
+                    <div
+                      key={alb.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '10px 14px',
+                        background: '#F8FAFC',
+                        borderRadius: '10px',
+                        border: '1px solid #E2E8F0'
+                      }}
+                    >
+                      {editingActivityAlbum?.id === alb.id ? (
+                        <form onSubmit={handleUpdateActivityAlbum} style={{ display: 'flex', gap: '8px', flex: 1, flexWrap: 'wrap' }}>
+                          <input
+                            type="text"
+                            value={editingActivityAlbum.title}
+                            onChange={(e) => setEditingActivityAlbum({ ...editingActivityAlbum, title: e.target.value })}
+                            style={{ flex: '1 1 160px', padding: '6px 10px' }}
+                            required
+                          />
+                          <button type="submit" className="admin-action-btn primary" style={{ padding: '6px 12px', fontSize: '0.8rem' }}>
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-action-btn secondary"
+                            style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                            onClick={() => setEditingActivityAlbum(null)}
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#0F172A' }}>{alb.title}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#64748B' }}>{alb.item_count || 0} Photos</div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              className="icon-action-btn"
+                              title="Edit Category"
+                              onClick={() => setEditingActivityAlbum({ ...alb })}
+                            >
+                              <i className="fa-solid fa-pen-to-square"></i>
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-action-btn delete"
+                              title="Delete Category"
+                              onClick={() => handleDeleteActivityAlbum(alb.id, alb.title)}
+                            >
+                              <i className="fa-solid fa-trash-can"></i>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -2079,19 +2806,14 @@ export default function AdminDashboard() {
                       {showAddDay ? 'Close' : '+ Add / Edit Days'}
                     </button>
                   </div>
-                  <select
+                  <CustomSelect
                     value={eventFormData.event_day}
-                    onChange={(e) =>
-                      setEventFormData({ ...eventFormData, event_day: e.target.value })
+                    placeholder="Select Day"
+                    options={eventDays.map((day) => ({ value: day, label: day }))}
+                    onChange={(val) =>
+                      setEventFormData({ ...eventFormData, event_day: val })
                     }
-                  >
-                    <option value="">Select Day</option>
-                    {eventDays.map((day) => (
-                      <option key={day} value={day}>
-                        {day}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {showAddDay && (
                     <div style={{ marginTop: '8px', padding: '10px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
                       <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
@@ -2160,19 +2882,18 @@ export default function AdminDashboard() {
                       {showAddStatus ? 'Close' : '+ Add / Edit Status'}
                     </button>
                   </div>
-                  <select
+                  <CustomSelect
                     value={eventFormData.status}
-                    onChange={(e) =>
-                      setEventFormData({ ...eventFormData, status: e.target.value })
+                    placeholder="Select Status"
+                    options={eventStatuses.map((st) => ({
+                      value: st,
+                      label: st,
+                      dotColor: getStatusDotColor(st)
+                    }))}
+                    onChange={(val) =>
+                      setEventFormData({ ...eventFormData, status: val })
                     }
-                  >
-                    <option value="">Select Status</option>
-                    {eventStatuses.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {showAddStatus && (
                     <div style={{ marginTop: '8px', padding: '10px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
                       <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
@@ -2309,28 +3030,13 @@ export default function AdminDashboard() {
               {/* SELECT CATEGORY / ALBUM */}
               <div className="form-group">
                 <label>Select Category / Album *</label>
-                <select
+                <CustomSelect
                   value={uploadAlbumSlug}
-                  onChange={(e) => setUploadAlbumSlug(e.target.value)}
+                  placeholder="Select Category"
                   required
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    border: '1.5px solid #CBD5E1',
-                    fontSize: '0.95rem',
-                    fontWeight: 600,
-                    color: uploadAlbumSlug ? '#0F172A' : '#64748B',
-                    background: '#FFFFFF'
-                  }}
-                >
-                  <option value="" disabled>Select Category</option>
-                  {galleryAlbums.map((a) => (
-                    <option key={a.id || a.slug} value={a.slug} style={{ color: '#0F172A' }}>
-                      {a.title}
-                    </option>
-                  ))}
-                </select>
+                  options={galleryAlbums.map((a) => ({ value: a.slug, label: a.title }))}
+                  onChange={(val) => setUploadAlbumSlug(val)}
+                />
               </div>
 
               {/* MEDIA TYPE SWITCH */}
@@ -3030,6 +3736,19 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      {/* ============================================================== */}
+      {/* MODERN CONFIRMATION MODAL POPUP */}
+      {/* ============================================================== */}
+      <ConfirmModal
+        isOpen={confirmState.isOpen}
+        title={confirmState.title}
+        message={confirmState.message}
+        confirmText={confirmState.confirmText}
+        onConfirm={executeConfirm}
+        onCancel={closeConfirm}
+        loading={confirmLoading}
+      />
     </div>
   );
 }

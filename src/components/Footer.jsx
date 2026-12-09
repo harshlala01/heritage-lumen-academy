@@ -18,12 +18,12 @@ export default function Footer() {
                 className="brand-logo-footer-img"
               />
               <div className="brand-text-cream">
-                <h2>THE RABINDRA BHARATI</h2>
-                <p>Heritage Day School • CBSE Affiliated</p>
+                <h2>HERITAGE DAY SCHOOL</h2>
+                <p>Run by New Rabindra Bharati School • CBSE</p>
               </div>
             </Link>
             <p className="footer-desc-text">
-              Inspiring Intellect. Cultivating Character. Nurturing scholars, artists, scientists, and ethical leaders under CBSE affiliation.
+              Inspiring Intellect. Cultivating Character. Nurturing scholars, artists, scientists, and ethical leaders under the CBSE curriculum.
             </p>
             
             {/* Social icons: Gold circles with navy icons */}

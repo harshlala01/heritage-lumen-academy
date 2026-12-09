@@ -10,12 +10,6 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
 
-  const handleQuickFillAdmin = () => {
-    setEmail('admin@heritage.com');
-    setPassword('admin123');
-    setError('');
-  };
-
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
@@ -39,9 +33,11 @@ function Login() {
         return;
       }
 
-      // Token aur user localStorage mein save karo
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
+      // Save token & user in sessionStorage only (so a new tab / fresh visit always requires login)
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      sessionStorage.setItem('token', data.token);
+      sessionStorage.setItem('user', JSON.stringify(data.user));
 
       // Role ke hisaab se redirect
       if (data.user.role === 'admin') {
@@ -77,7 +73,7 @@ function Login() {
           <h2>Learn with purpose.<br /><em>Lead with character.</em></h2>
           <p>A thoughtful learning community shaped by curiosity, discipline and heritage.</p>
           <div className="brand-rule" />
-          <span className="brand-motto">The Rabindra Bharati Heritage Day School</span>
+          <span className="brand-motto">Heritage Day School • Run by New Rabindra Bharati School</span>
         </aside>
 
         <main className="login-box">
@@ -86,22 +82,6 @@ function Login() {
             <h1>Welcome back</h1>
             <p className="subtitle">Sign in to continue to your school dashboard.</p>
           </div>
-
-        <div className="quick-fill-box">
-          <div className="quick-fill-heading">
-            <span>Admin access</span>
-            <button
-              type="button"
-              onClick={handleQuickFillAdmin}
-            >
-              Use demo login
-            </button>
-          </div>
-          <div className="quick-fill-details">
-            <span>admin@heritage.com</span>
-            <span>admin123</span>
-          </div>
-        </div>
 
         {error && <div className="error">{error}</div>}
 

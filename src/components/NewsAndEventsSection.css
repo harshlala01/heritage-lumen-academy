@@ -166,22 +166,16 @@
   flex: 1;
 }
 
-/* Custom sleek scrollbar with gold thumb */
+/* Hide scrollbar while keeping scroll functional */
+.hla-notice-desc-box {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
 .hla-notice-desc-box::-webkit-scrollbar {
-  width: 4px;
-}
-
-.hla-notice-desc-box::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.hla-notice-desc-box::-webkit-scrollbar-thumb {
-  background: #E5C56E;
-  border-radius: 4px;
-}
-
-.hla-notice-desc-box::-webkit-scrollbar-thumb:hover {
-  background: #D4AF37;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Bottom Horizontal Card */

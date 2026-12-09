@@ -45,13 +45,13 @@ export default function Preloader({ onComplete }) {
             <i className="fa-solid fa-graduation-cap"></i>
           </div>
         </div>
-        <div className="preloader-title">THE RABINDRA BHARATI</div>
+        <div className="preloader-title">HERITAGE DAY SCHOOL</div>
         <div className="preloader-subtitle-wrap">
           <span className="preloader-line"></span>
-          <span className="preloader-subtitle">Heritage Day School</span>
+          <span className="preloader-subtitle">Run by New Rabindra Bharati School</span>
           <span className="preloader-line"></span>
         </div>
-        <div className="preloader-motto">ESTD 2019 • AFFILIATED TO CBSE, NEW DELHI</div>
+        <div className="preloader-motto">ESTD 2019 • CBSE</div>
       </div>
     </div>
   );

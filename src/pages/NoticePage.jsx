@@ -71,7 +71,7 @@ export default function NoticePage() {
 
     const content = notice.downloadContent || `=====================================================
 THE RABINDRA BHARATI HERITAGE DAY SCHOOL
-CBSE AFFILIATED
+CBSE
 OFFICIAL CIRCULAR / NOTICE
 =====================================================
 Date: ${notice.date}

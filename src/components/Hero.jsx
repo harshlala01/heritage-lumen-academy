@@ -159,7 +159,7 @@ export default function Hero() {
 
         {/* 1.8s Subtitle Fade-Up */}
         <p className="hero-subtitle">
-          Affiliated to CBSE, New Delhi • Established on Unwavering Academic Rigor
+          CBSE Curriculum • Established on Unwavering Academic Rigor
           &amp; Ethical Foundation
         </p>
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import CustomSelect from './CustomSelect';
 
 export default function EnquiryForm({ onSubmitSuccess }) {
   const [formData, setFormData] = useState({
@@ -277,40 +278,37 @@ export default function EnquiryForm({ onSubmitSuccess }) {
               <div className="input-row">
                 <div className="form-field">
                   <label htmlFor="gradeSelect">Grade Applying For *</label>
-                  <select
+                  <CustomSelect
                     id="gradeSelect"
                     value={formData.gradeSelect}
-                    onChange={handleChange}
+                    placeholder="Select Grade Level"
                     required
-                  >
-                    <option value="" disabled>
-                      Select Grade Level
-                    </option>
-                    <option value="Early Years / Kindergarten (Ages 3-5)">
-                      Early Years / Kindergarten (Ages 3-5)
-                    </option>
-                    <option value="Primary School (Grades I-V)">
-                      Primary School (Grades I-V)
-                    </option>
-                    <option value="Middle School (Grades VI-VIII)">
-                      Middle School (Grades VI-VIII)
-                    </option>
-                    <option value="Secondary School (Grades IX-X / CBSE)">
-                      Secondary School (Grades IX-X / CBSE)
-                    </option>
-                  </select>
+                    options={[
+                      'Early Years / Kindergarten (Ages 3-5)',
+                      'Primary School (Grades I-V)',
+                      'Middle School (Grades VI-VIII)',
+                      'Secondary School (Grades IX-X / CBSE)'
+                    ]}
+                    onChange={(val) =>
+                      setFormData((prev) => ({ ...prev, gradeSelect: val }))
+                    }
+                  />
                 </div>
                 <div className="form-field">
                   <label htmlFor="academicYear">Academic Year *</label>
-                  <select
+                  <CustomSelect
                     id="academicYear"
                     value={formData.academicYear}
-                    onChange={handleChange}
+                    placeholder="Select Academic Year"
                     required
-                  >
-                    <option value="2025-2026">2025 – 2026</option>
-                    <option value="2026-2027">2026 – 2027</option>
-                  </select>
+                    options={[
+                      { value: '2025-2026', label: '2025 – 2026' },
+                      { value: '2026-2027', label: '2026 – 2027' }
+                    ]}
+                    onChange={(val) =>
+                      setFormData((prev) => ({ ...prev, academicYear: val }))
+                    }
+                  />
                 </div>
               </div>
 

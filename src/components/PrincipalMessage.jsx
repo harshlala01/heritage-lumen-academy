@@ -32,7 +32,7 @@ export default function PrincipalMessage() {
                 alt={principal?.title || "Principal"}
                 className="principal-photo-img"
               />
-              <div className="principal-seal-badge" title="Affiliated CBSE Leader">
+              <div className="principal-seal-badge" title="CBSE Academic Leader">
                 <i className="fa-solid fa-award"></i>
               </div>
             </div>

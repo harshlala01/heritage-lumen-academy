@@ -27,7 +27,7 @@ import ContentManager from './pages/ContentManager';
 
 function AppShell({ modalOpen, setModalOpen, enquiryData, isBannerOpen, setIsBannerOpen, handleEnquirySuccess }) {
   const location = useLocation();
-  const isAdminRoute = location.pathname.startsWith('/admin/');
+  const isAdminRoute = location.pathname === '/admin' || location.pathname.startsWith('/admin/');
 
   return (
     <>
@@ -56,6 +56,7 @@ function AppShell({ modalOpen, setModalOpen, enquiryData, isBannerOpen, setIsBan
           <Route path="/notice" element={<NoticePage />} />
           <Route path="/contact" element={<ContactPage onEnquirySuccess={handleEnquirySuccess} />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/admin" element={<Login />} />
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route path="/admin/content" element={<ContentManager />} />
           <Route path="*" element={<HomePage onEnquirySuccess={handleEnquirySuccess} />} />

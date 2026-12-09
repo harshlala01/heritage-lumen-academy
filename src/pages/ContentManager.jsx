@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import ConfirmModal from '../components/ConfirmModal';
 
 const API_URL = 'http://localhost:5000';
 const sections = ['banners', 'facilities', 'faculty', 'gallery', 'activities'];
@@ -13,16 +14,32 @@ export default function ContentManager() {
   const [preview, setPreview] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    const token = sessionStorage.getItem('token');
+    const user = JSON.parse(sessionStorage.getItem('user') || 'null');
     if (!token || !user || user.role !== 'admin') {
-      navigate('/login');
+      sessionStorage.removeItem('token');
+      sessionStorage.removeItem('user');
+      navigate('/admin', { replace: true });
       return;
     }
-    loadItems(section);
+    fetch(`${API_URL}/api/admin/stats`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Unauthorized');
+        loadItems(section);
+      })
+      .catch(() => {
+        sessionStorage.removeItem('token');
+        sessionStorage.removeItem('user');
+        navigate('/admin', { replace: true });
+      });
   }, [navigate, section]);
 
   const loadItems = async (selectedSection) => {
@@ -50,7 +67,7 @@ export default function ContentManager() {
 
     setLoading(true);
     setMessage('');
-    const token = localStorage.getItem('token');
+    const token = sessionStorage.getItem('token');
     try {
       const uploadData = new FormData();
       uploadData.append('file', file);
@@ -88,14 +105,19 @@ export default function ContentManager() {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this content item?')) return;
-    const token = localStorage.getItem('token');
-    const response = await fetch(`${API_URL}/api/admin/content/${id}`, {
+  const handleDelete = (id) => {
+    setConfirmDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!confirmDeleteId) return;
+    const token = sessionStorage.getItem('token');
+    const response = await fetch(`${API_URL}/api/admin/content/${confirmDeleteId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` }
     });
-    if (response.ok) setItems(items.filter((item) => item.id !== id));
+    if (response.ok) setItems(items.filter((item) => item.id !== confirmDeleteId));
+    setConfirmDeleteId(null);
   };
 
   return (
@@ -152,6 +174,15 @@ export default function ContentManager() {
           )}
         </section>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(confirmDeleteId)}
+        title="Delete this content item?"
+        message="You are about to remove this content item permanently. This action cannot be undone."
+        confirmText="Delete Item"
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </main>
   );
 }

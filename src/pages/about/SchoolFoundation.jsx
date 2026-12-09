@@ -90,7 +90,7 @@ export default function SchoolFoundation() {
               </div>
               <h3>Board Affiliation</h3>
               <p>
-                Affiliated to the Central Board of Secondary Education (CBSE), New Delhi,
+                Following the Central Board of Secondary Education (CBSE) curriculum,
                 delivering standardized academic rigor from Pre-Primary through Secondary (Class X).
               </p>
             </div>
