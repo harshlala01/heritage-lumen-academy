@@ -200,6 +200,32 @@ def init_db():
     ''')
     conn.commit()
 
+    # Extra Curricular Activity Albums & Items tables (mirroring Gallery)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS activity_albums (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            slug VARCHAR(100) UNIQUE NOT NULL,
+            title VARCHAR(150) NOT NULL,
+            description TEXT,
+            cover_image VARCHAR(500),
+            display_order INT DEFAULT 0
+        )
+    ''')
+    conn.commit()
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS activity_items (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            album_slug VARCHAR(100) NOT NULL,
+            item_type VARCHAR(20) DEFAULT 'image',
+            media_url TEXT NOT NULL,
+            title VARCHAR(255),
+            display_order INT DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    conn.commit()
+
     # Default gallery albums seeding disabled so only admin-created albums appear
 
     # Site Settings (for Admissions, fee/book/uniform circulars, announcements)
@@ -524,13 +550,13 @@ def create_enquiry():
             (parent_name, student_name, parent_email, parent_phone, grade, academic_year, message)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
         ''', (
-            data.get('parentName'),
-            data.get('studentName'),
-            data.get('parentEmail'),
-            data.get('parentPhone'),
-            data.get('gradeSelect'),
-            data.get('academicYear'),
-            data.get('enquiryMessage', '')
+            data.get('parentName') or '',
+            data.get('studentName') or '',
+            data.get('parentEmail') or '',
+            data.get('parentPhone') or '',
+            data.get('gradeSelect') or '',
+            data.get('academicYear') or '2026-2027',
+            data.get('enquiryMessage') or ''
         ))
         conn.commit()
         enquiry_id = cursor.lastrowid
@@ -1012,6 +1038,191 @@ def delete_gallery_item(current_user, item_id):
     conn.close()
     return jsonify({'message': 'Gallery item removed successfully'})
 
+# ---------- ALBUM-BASED EXTRA CURRICULAR ACTIVITIES MANAGEMENT ----------
+@app.route('/api/activities/albums', methods=['GET'])
+def get_activity_albums():
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM activity_albums ORDER BY display_order ASC, id ASC")
+    albums = cursor.fetchall()
+    for alb in albums:
+        cursor.execute("SELECT COUNT(*) as total FROM activity_items WHERE album_slug = %s", (alb['slug'],))
+        cnt = cursor.fetchone()
+        alb['item_count'] = cnt['total'] if cnt else 0
+        cursor.execute("SELECT media_url FROM activity_items WHERE album_slug = %s AND item_type = 'image' ORDER BY display_order ASC, id DESC LIMIT 1", (alb['slug'],))
+        first_img = cursor.fetchone()
+        alb['cover_image'] = first_img['media_url'] if first_img else None
+    cursor.close()
+    conn.close()
+    return jsonify(albums)
+
+@app.route('/api/admin/activities/albums', methods=['POST'])
+@token_required
+def create_activity_album(current_user):
+    if current_user['role'] != 'admin':
+        return jsonify({'message': 'Admin access required'}), 403
+    data = request.get_json() or {}
+    title = data.get('title', '').strip()
+    description = data.get('description', '').strip()
+    if not title:
+        return jsonify({'message': 'Activity category title is required'}), 400
+
+    slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or f'activity-{uuid.uuid4().hex[:6]}'
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM activity_albums WHERE slug = %s", (slug,))
+    if cursor.fetchone():
+        slug = f"{slug}-{uuid.uuid4().hex[:4]}"
+
+    cursor.execute("SELECT COALESCE(MAX(display_order), 0) + 1 AS next_order FROM activity_albums")
+    next_order = cursor.fetchone()['next_order']
+
+    cursor.execute(
+        "INSERT INTO activity_albums (slug, title, description, display_order) VALUES (%s, %s, %s, %s)",
+        (slug, title, description, next_order)
+    )
+    conn.commit()
+    album_id = cursor.lastrowid
+    cursor.close()
+    conn.close()
+    return jsonify({'message': 'Activity category created successfully', 'id': album_id, 'slug': slug, 'title': title}), 201
+
+@app.route('/api/admin/activities/albums/<int:album_id>', methods=['PUT'])
+@token_required
+def update_activity_album(current_user, album_id):
+    if current_user['role'] != 'admin':
+        return jsonify({'message': 'Admin access required'}), 403
+    data = request.get_json() or {}
+    title = data.get('title', '').strip()
+    description = data.get('description', '').strip()
+    if not title:
+        return jsonify({'message': 'Activity category title is required'}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE activity_albums SET title = %s, description = %s WHERE id = %s", (title, description, album_id))
+    conn.commit()
+    cursor.close()
+    conn.close()
+    return jsonify({'message': 'Activity category updated successfully'})
+
+@app.route('/api/admin/activities/albums/<int:album_id>', methods=['DELETE', 'OPTIONS'])
+@token_required
+def delete_activity_album(current_user, album_id):
+    if current_user['role'] != 'admin':
+        return jsonify({'message': 'Admin access required'}), 403
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT slug FROM activity_albums WHERE id = %s", (album_id,))
+    album = cursor.fetchone()
+    if not album:
+        cursor.close()
+        conn.close()
+        return jsonify({'message': 'Activity category not found'}), 404
+
+    cursor.execute("DELETE FROM activity_items WHERE album_slug = %s", (album['slug'],))
+    cursor.execute("DELETE FROM activity_albums WHERE id = %s", (album_id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+    return jsonify({'message': 'Activity category and its photos deleted successfully'})
+
+@app.route('/api/activities/items/<album_slug>', methods=['GET'])
+def get_activity_items(album_slug):
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM activity_items WHERE album_slug = %s ORDER BY display_order ASC, id ASC", (album_slug,))
+    items = cursor.fetchall()
+    for item in items:
+        if item.get('created_at'):
+            item['created_at'] = str(item['created_at'])
+    cursor.close()
+    conn.close()
+    return jsonify(items)
+
+@app.route('/api/admin/activities/items', methods=['POST'])
+@token_required
+def create_activity_item(current_user):
+    if current_user['role'] != 'admin':
+        return jsonify({'message': 'Admin access required'}), 403
+    data = request.get_json() or {}
+    album_slug = data.get('album_slug', '').strip()
+    media_url = data.get('media_url', '').strip()
+    item_type = data.get('item_type', 'image')
+    if not album_slug or not media_url:
+        return jsonify({'message': 'Activity category and media URL / file are required'}), 400
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT MAX(display_order) as max_ord FROM activity_items WHERE album_slug = %s", (album_slug,))
+    res = cursor.fetchone()
+    next_order = (res['max_ord'] or 0) + 1 if res else 1
+
+    cursor.execute('''
+        INSERT INTO activity_items (album_slug, item_type, media_url, title, display_order)
+        VALUES (%s, %s, %s, %s, %s)
+    ''', (album_slug, item_type, media_url, data.get('title', ''), next_order))
+    conn.commit()
+    item_id = cursor.lastrowid
+    cursor.close()
+    conn.close()
+    return jsonify({'message': 'Item added to activity album successfully', 'id': item_id}), 201
+
+@app.route('/api/admin/activities/items/<int:item_id>/reorder', methods=['PUT'])
+@token_required
+def reorder_activity_item(current_user, item_id):
+    if current_user['role'] != 'admin':
+        return jsonify({'message': 'Admin access required'}), 403
+    data = request.get_json() or {}
+    direction = data.get('direction', 'up')
+
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, album_slug, display_order FROM activity_items WHERE id = %s", (item_id,))
+    item = cursor.fetchone()
+    if not item:
+        cursor.close()
+        conn.close()
+        return jsonify({'message': 'Item not found'}), 404
+
+    album_slug = item['album_slug']
+    curr_order = item['display_order']
+    if direction == 'up':
+        cursor.execute('''
+            SELECT id, display_order FROM activity_items
+            WHERE album_slug = %s AND display_order < %s
+            ORDER BY display_order DESC LIMIT 1
+        ''', (album_slug, curr_order))
+    else:
+        cursor.execute('''
+            SELECT id, display_order FROM activity_items
+            WHERE album_slug = %s AND display_order > %s
+            ORDER BY display_order ASC LIMIT 1
+        ''', (album_slug, curr_order))
+    swap_item = cursor.fetchone()
+
+    if swap_item:
+        cursor.execute("UPDATE activity_items SET display_order = %s WHERE id = %s", (swap_item['display_order'], item['id']))
+        cursor.execute("UPDATE activity_items SET display_order = %s WHERE id = %s", (curr_order, swap_item['id']))
+        conn.commit()
+
+    cursor.close()
+    conn.close()
+    return jsonify({'message': 'Order updated successfully'})
+
+@app.route('/api/admin/activities/items/<int:item_id>', methods=['DELETE', 'OPTIONS'])
+@token_required
+def delete_activity_item(current_user, item_id):
+    if current_user['role'] != 'admin':
+        return jsonify({'message': 'Admin access required'}), 403
+    conn = get_db()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM activity_items WHERE id = %s", (item_id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+    return jsonify({'message': 'Activity item removed successfully'})
+
 # ---------- SITE SETTINGS (ADMISSIONS, DATES, FEES, BOOKLIST, UNIFORM) ----------
 @app.route('/api/settings/<key>', methods=['GET'])
 def get_site_setting(key):
@@ -1071,6 +1282,9 @@ def get_admin_stats(current_user):
     cursor.execute("SELECT COUNT(*) as cnt FROM gallery_items")
     gallery_cnt = cursor.fetchone()['cnt']
 
+    cursor.execute("SELECT COUNT(*) as cnt FROM activity_items")
+    activity_cnt = cursor.fetchone()['cnt']
+
     cursor.execute("SELECT * FROM enquiries ORDER BY created_at DESC LIMIT 5")
     recent_enquiries = cursor.fetchall()
     for e in recent_enquiries:
@@ -1084,6 +1298,7 @@ def get_admin_stats(current_user):
         'active_notices': notices_cnt,
         'upcoming_events': events_cnt,
         'gallery_items': gallery_cnt,
+        'activity_items': activity_cnt,
         'recent_enquiries': recent_enquiries
     })
 # ---------- RUN ----------
