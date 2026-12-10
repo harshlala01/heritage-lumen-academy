@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import SmoothScroll from './components/SmoothScroll';
 import ScrollProgress from './components/ScrollProgress';
@@ -11,19 +11,20 @@ import AnnouncementTickerBar from './components/AnnouncementTickerBar';
 import ScrollToTop from './components/ScrollToTop';
 
 import HomePage from './pages/HomePage';
-import SchoolFoundation from './pages/about/SchoolFoundation';
-import Management from './pages/about/Management';
-import SecretaryDesk from './pages/about/SecretaryDesk';
-import PrincipalDesk from './pages/about/PrincipalDesk';
-import FacilitiesPage from './pages/FacilitiesPage';
-import AcademicsPage from './pages/AcademicsPage';
-import CurricularActivitiesPage from './pages/CurricularActivitiesPage';
-import GalleryPage from './pages/GalleryPage';
-import NoticePage from './pages/NoticePage';
-import ContactPage from './pages/ContactPage';
-import Login from './pages/Login';
-import AdminDashboard from './pages/AdminDashboard';
-import ContentManager from './pages/ContentManager';
+
+const SchoolFoundation = lazy(() => import('./pages/about/SchoolFoundation'));
+const Management = lazy(() => import('./pages/about/Management'));
+const SecretaryDesk = lazy(() => import('./pages/about/SecretaryDesk'));
+const PrincipalDesk = lazy(() => import('./pages/about/PrincipalDesk'));
+const FacilitiesPage = lazy(() => import('./pages/FacilitiesPage'));
+const AcademicsPage = lazy(() => import('./pages/AcademicsPage'));
+const CurricularActivitiesPage = lazy(() => import('./pages/CurricularActivitiesPage'));
+const GalleryPage = lazy(() => import('./pages/GalleryPage'));
+const NoticePage = lazy(() => import('./pages/NoticePage'));
+const ContactPage = lazy(() => import('./pages/ContactPage'));
+const Login = lazy(() => import('./pages/Login'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const ContentManager = lazy(() => import('./pages/ContentManager'));
 
 function AppShell({ modalOpen, setModalOpen, enquiryData, isBannerOpen, setIsBannerOpen, handleEnquirySuccess }) {
   const location = useLocation();
@@ -43,24 +44,26 @@ function AppShell({ modalOpen, setModalOpen, enquiryData, isBannerOpen, setIsBan
           </>
         )}
 
-        <Routes>
-          <Route path="/" element={<HomePage onEnquirySuccess={handleEnquirySuccess} />} />
-          <Route path="/about/foundation" element={<SchoolFoundation />} />
-          <Route path="/about/management" element={<Management />} />
-          <Route path="/about/secretary-desk" element={<SecretaryDesk />} />
-          <Route path="/about/principal-desk" element={<PrincipalDesk />} />
-          <Route path="/facilities" element={<FacilitiesPage />} />
-          <Route path="/academics" element={<AcademicsPage />} />
-          <Route path="/activities" element={<CurricularActivitiesPage />} />
-          <Route path="/gallery" element={<GalleryPage />} />
-          <Route path="/notice" element={<NoticePage />} />
-          <Route path="/contact" element={<ContactPage onEnquirySuccess={handleEnquirySuccess} />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/admin" element={<Login />} />
-          <Route path="/admin/dashboard" element={<AdminDashboard />} />
-          <Route path="/admin/content" element={<ContentManager />} />
-          <Route path="*" element={<HomePage onEnquirySuccess={handleEnquirySuccess} />} />
-        </Routes>
+        <Suspense fallback={<div style={{ minHeight: '60vh' }} />}>
+          <Routes>
+            <Route path="/" element={<HomePage onEnquirySuccess={handleEnquirySuccess} />} />
+            <Route path="/about/foundation" element={<SchoolFoundation />} />
+            <Route path="/about/management" element={<Management />} />
+            <Route path="/about/secretary-desk" element={<SecretaryDesk />} />
+            <Route path="/about/principal-desk" element={<PrincipalDesk />} />
+            <Route path="/facilities" element={<FacilitiesPage />} />
+            <Route path="/academics" element={<AcademicsPage />} />
+            <Route path="/activities" element={<CurricularActivitiesPage />} />
+            <Route path="/gallery" element={<GalleryPage />} />
+            <Route path="/notice" element={<NoticePage />} />
+            <Route path="/contact" element={<ContactPage onEnquirySuccess={handleEnquirySuccess} />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/admin" element={<Login />} />
+            <Route path="/admin/dashboard" element={<AdminDashboard />} />
+            <Route path="/admin/content" element={<ContentManager />} />
+            <Route path="*" element={<HomePage onEnquirySuccess={handleEnquirySuccess} />} />
+          </Routes>
+        </Suspense>
 
         {!isAdminRoute && <Footer />}
 

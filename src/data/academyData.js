@@ -42,7 +42,6 @@ export const academyData = {
   ],
   quickLinks: [
     { id: 1, icon: "fa-file-signature", label: "Admissions", href: "#enquiry" },
-    { id: 2, icon: "fa-receipt", label: "Fee Structure", href: "#enquiry" },
     { id: 3, icon: "fa-book-bookmark", label: "Curriculum", href: "#divisions" },
     { id: 4, icon: "fa-vest", label: "Uniform Code", href: "#about" },
     { id: 5, icon: "fa-bullhorn", label: "Noticeboard", href: "#news" },

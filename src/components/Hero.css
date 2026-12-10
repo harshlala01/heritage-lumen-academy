@@ -598,6 +598,25 @@
 /* ═══════════════════════════════════════════
    RESPONSIVE DESIGN (MOBILE & TABLET)
    ═══════════════════════════════════════════ */
+@media (max-height: 780px) and (min-width: 769px) {
+  .hero-section {
+    padding-top: 96px;
+  }
+  .hero-badge {
+    margin-bottom: 14px;
+  }
+  .hero-heading {
+    font-size: clamp(38px, 4.2vw, 54px);
+    margin-bottom: 12px;
+  }
+  .hero-subtitle {
+    margin-bottom: 20px;
+  }
+  .hero-stats-glass {
+    padding: 16px 24px;
+  }
+}
+
 @media (max-width: 1024px) {
   .hero-heading {
     font-size: 44px;
@@ -679,8 +698,15 @@
 }
 
 @media (max-width: 480px) {
+  .hero-section {
+    padding: 84px 12px 0;
+    min-height: auto;
+  }
   .hero-heading {
-    font-size: 27px;
+    font-size: 26px;
+  }
+  .hero-scroll-indicator {
+    display: none;
   }
   .hero-stats-glass {
     grid-template-columns: 1fr 1fr;

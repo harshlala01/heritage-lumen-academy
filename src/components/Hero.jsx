@@ -128,9 +128,11 @@ export default function Hero() {
         <img
           ref={bgImgRef}
           src={bgImageSrc}
-          alt="The Rabindra Bharati Heritage Day School Campus"
+          alt="Heritage Day School Campus"
           className="hero-bg-image"
           loading="eager"
+          fetchPriority="high"
+          decoding="async"
         />
       </div>
 
